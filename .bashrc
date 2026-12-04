@@ -1,92 +1,49 @@
-# ---------------------------------------------------------
-# -- 1.2) Set up bash prompt and ~/.bash_eternal_history --
-# ---------------------------------------------------------
-#  Set various bash parameters based on whether the shell is 'interactive'
+# ~/.bashrc -- interactive bash settings (macOS, Homebrew bash).
 
-#  non-interactive one is the bash environment used in scripts.
-if [ "$PS1" ]; then
+# Stop here for non-interactive shells (scripts, scp, rsync).
+[[ $- == *i* ]] || return
 
-    if [ -x /usr/bin/tput ]; then
-      if [ "x`tput kbs`" != "x" ]; then # We can't do this with "dumb" terminal
-        stty erase `tput kbs`
-      elif [ -x /usr/bin/wc ]; then
-        if [ "`tput kbs|wc -c `" -gt 0 ]; then # We can't do this with "dumb" terminal
-          stty erase `tput kbs`
-        fi
-      fi
-    fi
+## ---------------------------------------------
+## -- 1) Prompt, window title and history     --
+## ---------------------------------------------
+
+# Window title: user@host:dir
+_set_title() {
     case $TERM in
-	xterm*)
-		if [ -e /etc/sysconfig/bash-prompt-xterm ]; then
-			PROMPT_COMMAND=/etc/sysconfig/bash-prompt-xterm
-		else
-	    	PROMPT_COMMAND='echo -ne "\033]0;${USER}@${HOSTNAME%%.*}:${PWD/#$HOME/~}\007"'
-		fi
-		;;
-	screen)
-		if [ -e /etc/sysconfig/bash-prompt-screen ]; then
-			PROMPT_COMMAND=/etc/sysconfig/bash-prompt-screen
-		else
-		PROMPT_COMMAND='echo -ne "\033_${USER}@${HOSTNAME%%.*}:${PWD/#$HOME/~}\033\\"'
-		fi
-		;;
-	*)
-		[ -e /etc/sysconfig/bash-prompt-default ] && PROMPT_COMMAND=/etc/sysconfig/bash-prompt-default
-
-	    ;;
+        xterm*) printf '\033]0;%s@%s:%s\007' "$USER" "${HOSTNAME%%.*}" "${PWD/#$HOME/~}" ;;
+        screen*) printf '\033_%s@%s:%s\033\\' "$USER" "${HOSTNAME%%.*}" "${PWD/#$HOME/~}" ;;
     esac
+}
 
-    # Bash eternal history
-    # --------------------
-    # This snippet allows infinite recording of every command you've ever
-    # entered on the machine, without using a large HISTFILESIZE variable,
-    # and keeps track if you have multiple screens and ssh sessions into the
-    # same machine. It is adapted from:
-    # http://www.debian-administration.org/articles/543.
-    #
-    # The way it works is that after each command is executed and
-    # before a prompt is displayed, a line with the last command (and
-    # some metadata) is appended to ~/.bash_eternal_history.
-    #
-    # This file is a tab-delimited, timestamped file, with the following
-    # columns:
-    #
-    # 1) user
-    # 2) hostname
-    # 3) screen window (in case you are using GNU screen)
-    # 4) date/time
-    # 5) current working directory (to see where a command was executed)
-    # 6) the last command you executed
-    #
-    # The only minor bug: if you include a literal newline or tab (e.g. with
-    # awk -F"\t"), then that will be included verbatime. It is possible to
-    # define a bash function which escapes the string before writing it; if you
-    # have a fix for that which doesn't slow the command down, please submit
-    # a patch or pull request.
-    PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND ; }"'echo -e $$\\t$USER\\t$HOSTNAME\\tscreen $WINDOW\\t`date +%D%t%T%t%Y%t%s`\\t$PWD"$(history 1)" >> ~/.bash_eternal_history'
+# Bash eternal history
+# --------------------
+# After each command, append a line with the last command (and some
+# metadata) to ~/.bash_eternal_history. Adapted from
+# http://www.debian-administration.org/articles/543.
+#
+# Tab-delimited columns: pid, user, hostname, screen window,
+# date, time, year, epoch seconds, working directory + command.
+_eternal_history() {
+    printf '%s\t%s\t%s\tscreen %s\t%s\t%s%s\n' \
+        "$$" "$USER" "$HOSTNAME" "$WINDOW" \
+        "$(date '+%D%t%T%t%Y%t%s')" "$PWD" "$(history 1)" \
+        >> ~/.bash_eternal_history
+}
 
-    # Turn on checkwinsize
-    shopt -s checkwinsize
-
-    #Prompt edited from default
-    [ "$PS1" = "\\s-\\v\\\$ " ] && PS1="[\u \w]\\$ "
-
-    if [ "x$SHLVL" != "x1" ]; then # We're not a login shell
-        for i in /etc/profile.d/*.sh; do
-	    if [ -r "$i" ]; then
-	        . $i
-	    fi
-	done
-    fi
+# Append to macOS Terminal's own PROMPT_COMMAND instead of replacing it
+# (that keeps "new tab opens in the same directory" working). The guard
+# avoids adding it twice when you re-run `source ~/.bashrc`.
+if [[ $PROMPT_COMMAND != *_eternal_history* ]]; then
+    PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND; }_set_title; _eternal_history"
 fi
 
-# Append to history
-# See: http://www.tldp.org/HOWTO/Bash-Prompt-HOWTO/x329.html
-shopt -s histappend
+shopt -s histappend checkwinsize
+HISTSIZE=10000
+HISTFILESIZE=20000
 
-# Make prompt informative
-# See:  http://www.ukuug.org/events/linux2003/papers/bash_tips/
-PS1="\[\033[0;34m\][\u@\h:\w]$\[\033[0m\]"
+# Prompt: blue [user@host:dir]$
+# See: http://www.ukuug.org/events/linux2003/papers/bash_tips/
+PS1='\[\033[0;34m\][\u@\h:\w]$\[\033[0m\] '
 
 ## -----------------------
 ## -- 2) Set up aliases --
@@ -104,46 +61,71 @@ alias la="ls -alrtG"
 alias l="ls -CF"
 alias m='less'
 alias ..='cd ..'
-alias ...='cd ..;cd ..'
+alias ...='cd ../..'
 alias md='mkdir'
 alias cl='clear'
 alias du='du -ch'
 alias treeacl='tree -A -C -L 2'
-alias ff="find . -name '*\!{*}*' -ls"
-alias wget="wget --no-check-certificate"
+ff() { find . -name "*$1*" -ls; }   # find files whose name contains $1
 
 # 2.3) Text and editor commands
-alias em='/usr/local/Cellar/emacs/24.4/Emacs.app/Contents/MacOS/Emacs -nw'     # No X11 windows
-alias eqq='emacs -nw -Q' # No config and no X11
+alias em='emacs -nw'      # terminal Emacs (plain `emacs` opens the GUI app)
+alias eqq='emacs -nw -Q'  # no config, terminal
 export EDITOR='emacs -nw'
 export VISUAL='emacs -nw'
 
-# 2.4) grep options
-export GREP_OPTIONS='--color=auto'
-export GREP_COLOR='1;31' # green for matches
+# 2.4) grep: highlight matches (red is the default color)
+alias grep='grep --color=auto'
 
-# 2.5) sort options
-# Ensures cross-platform sorting behavior of GNU sort.
-# http://www.gnu.org/software/coreutils/faq/coreutils-faq.html#Sort-does-not-sort-in-normal-order_0021
-unset LANG
-export LC_ALL=POSIX
+# 2.5) Locale: UTF-8 everywhere, but byte-order sorting (GNU-style
+# predictable `sort`/`ls` ordering).
+export LANG=en_US.UTF-8
+export LC_COLLATE=C
 
-# 2.6) Install rlwrap if not present
-# http://stackoverflow.com/a/677212
-command -v rlwrap >/dev/null 2>&1 || { echo >&2 "Install rlwrap to use node: sudo apt-get install -y rlwrap";}
-
-# 2.7) git
-alias git='hub'
+# 2.6) git
 alias gp="git push"
 alias ga="git add --all"
 alias gc="git commit"
-alias gcm="git commit -m "$1""
+alias gcm="git commit -m"
 alias gcf="git commit --amend --no-edit"
 alias gs="git status"
-alias newpr="ddd=\$(date +%y%m%d%H%M%S); git checkout -b "pr/\$ddd"; git push origin -u "pr/\$ddd""
+# Create a timestamped pr/ branch and push it
+newpr() {
+    local branch="pr/$(date +%y%m%d%H%M%S)"
+    git checkout -b "$branch" && git push -u origin "$branch"
+}
+
+## -------------------------
+## -- 3) Tab completion   --
+## -------------------------
+
+# bash-completion@2 (brew install bash-completion@2). It also loads
+# completions for Homebrew-installed tools such as `pass` and `brew`.
+if [[ -r "${HOMEBREW_PREFIX:-/opt/homebrew}/etc/profile.d/bash_completion.sh" ]]; then
+    . "${HOMEBREW_PREFIX:-/opt/homebrew}/etc/profile.d/bash_completion.sh"
+fi
+
+# git completion, from Apple's Command Line Tools (or Xcode)
+if ! declare -F __git_complete >/dev/null; then
+    for f in /Library/Developer/CommandLineTools/usr/share/git-core/git-completion.bash \
+             /Applications/Xcode.app/Contents/Developer/usr/share/git-core/git-completion.bash; do
+        if [[ -r $f ]]; then . "$f"; break; fi
+    done
+fi
+# Make the git aliases above tab-complete too
+if declare -F __git_complete >/dev/null; then
+    __git_complete gp _git_push
+    __git_complete ga _git_add
+    __git_complete gc _git_commit
+    __git_complete gs _git_status
+fi
+
+## -------------------------
+## -- 4) Local + greeting  --
+## -------------------------
+
+# Machine-specific settings that shouldn't be in this repo
+[[ -f ~/.bashrc_custom ]] && . ~/.bashrc_custom
 
 echo "Greetings, $USER."
-echo "Today is" $(date +"%A, %B, %-d, %Y")
-
-# 2.8) pass
-source /usr/local/etc/bash_completion.d/password-store
+echo "Today is" $(date +"%A, %B %-d, %Y")
